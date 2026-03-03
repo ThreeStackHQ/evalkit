@@ -1,43 +1,47 @@
 import { NextRequest, NextResponse } from "next/server"
+import { and, eq } from "drizzle-orm"
+import { db } from "@/lib/db"
+import { getWorkspaceFromApiKey } from "@/lib/apiAuth"
+import { evalRuns, evalSuites, evalCaseResults } from "@evalkit/db"
 
-/**
- * GET /api/v1/runs/:id
- *
- * Retrieve the result of an evaluation run.
- * Authentication: Bearer token (API key)
- *
- * TODO: Implement full result lookup:
- * 1. Authenticate the API key
- * 2. Fetch eval_run by ID
- * 3. Verify the run belongs to the authenticated workspace
- * 4. Return run details with results if completed
- */
 export async function GET(
-  request: NextRequest,
+  req: NextRequest,
   { params }: { params: { id: string } }
-): Promise<NextResponse> {
-  const authHeader = request.headers.get("authorization")
-  if (!authHeader?.startsWith("Bearer ")) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+) {
+  const auth = await getWorkspaceFromApiKey(req)
+  if (!auth.ok) return auth.error
+
+  // Fetch run
+  const [run] = await db
+    .select()
+    .from(evalRuns)
+    .where(eq(evalRuns.id, params.id))
+    .limit(1)
+
+  if (!run) {
+    return NextResponse.json({ error: "Run not found" }, { status: 404 })
   }
 
-  const { id } = params
+  // Verify suite belongs to workspace
+  const [suite] = await db
+    .select()
+    .from(evalSuites)
+    .where(
+      and(
+        eq(evalSuites.id, run.suiteId),
+        eq(evalSuites.workspaceId, auth.workspace.id)
+      )
+    )
+    .limit(1)
 
-  if (!id || typeof id !== "string") {
-    return NextResponse.json({ error: "Run ID is required" }, { status: 400 })
+  if (!suite) {
+    return NextResponse.json({ error: "Run not found" }, { status: 404 })
   }
 
-  // Stub response — replace with real DB lookup
-  return NextResponse.json(
-    {
-      runId: id,
-      status: "queued",
-      score: null,
-      passed: null,
-      failed: null,
-      total: null,
-      results: [],
-    },
-    { status: 200 }
-  )
+  const results = await db
+    .select()
+    .from(evalCaseResults)
+    .where(eq(evalCaseResults.runId, run.id))
+
+  return NextResponse.json({ run, suite, results })
 }

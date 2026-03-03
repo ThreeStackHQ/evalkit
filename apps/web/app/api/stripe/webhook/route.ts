@@ -20,7 +20,8 @@ function getPeriodEnd(sub: Stripe.Subscription): Date {
 }
 
 export async function POST(req: NextRequest) {
-  const body = await req.text()
+  const bodyBuf = await req.arrayBuffer()
+  const body = Buffer.from(bodyBuf).toString("utf-8")
   const sig = req.headers.get("stripe-signature")
 
   if (!sig) {
